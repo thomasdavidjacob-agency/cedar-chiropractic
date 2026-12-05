@@ -939,6 +939,8 @@ body.has-dialog { overflow: hidden; }
   .page-attorneys .cta-band,
   .page-attorneys .tx-launch,
   .page-attorneys .tx-panel,
+  .page-attorneys .cc-launch,
+  .page-attorneys .cc-panel,
   .page-attorneys .modal,
   .page-attorneys .ts-slot,
   .page-attorneys video,
