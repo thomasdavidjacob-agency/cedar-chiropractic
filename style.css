@@ -907,6 +907,8 @@ body.has-dialog { overflow: hidden; }
 @media (max-width: 420px) {
   .g-panel__score { flex-direction: column; text-align: center; gap: 12px; }
   .g-panel__actions .btn { width: 100%; justify-content: center; }
+}
+
 /* =========================================================
    FOR ATTORNEYS page (attorneys.html)
    ========================================================= */
