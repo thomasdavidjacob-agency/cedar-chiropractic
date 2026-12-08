@@ -211,8 +211,8 @@
             '<path d="M20 6 9 17l-5-5" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
         '</div>' +
         '<h3>Message sent' + (first ? ', ' + escapeHtml(first) : '') + '</h3>' +
-        '<p>It just landed on our front-desk phone. ' + FRONT_DESK + ' will text you back at the ' +
-        'number you gave us — usually within a few minutes during office hours.</p>' +
+        '<p>Our front desk has your message. We\'ll get back to you at the number you gave us ' +
+        'during office hours.</p>' +
         '<p class="tx-note">Office hours: Mon, Wed, Thu 10am–6pm · Tue 10am–1pm · Sat by appointment. ' +
         'Outside those hours we\'ll reply first thing the next business day. ' +
         'If this is an emergency, please call 911.</p>' +

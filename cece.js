@@ -22,7 +22,7 @@
   var PHONE_TEL = '+15036532232';
   var JANE = 'https://cedarchiro.janeapp.com/';
   var JANE_BOOK = 'https://cedarchiro.janeapp.com/locations/cedar-chiropractic-physicians-llc/book#/staff_member/1/treatment/';
-  var MAPS = 'https://www.google.com/maps/place/?q=place_id:ChIJZ73nkjt1lVQRPp-jUIGLud8';
+  var MAPS = 'https://www.google.com/maps/search/?api=1&query=Cedar%20Chiropractic%20Physicians&query_place_id=ChIJZ73nkjt1lVQRPp-jUIGLud8';
 
   // Jane appointment types that can be booked online (treatment ids from Jane).
   var VISIT = {
