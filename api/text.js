@@ -1,17 +1,23 @@
-// Cedar Chiropractic — live front-desk texting bridge
+// Cedar Chiropractic — front-desk texting bridge
 //
-// A visitor sends a message from the site widget; this route pushes it straight
-// to the front desk as an SMS so Bobbie sees it arrive in real time and can text
-// the patient back from the office line. A copy is emailed to the practice inbox
-// as a written record of the conversation starter.
+// A visitor sends a message from the site widget. Routing:
+//   - Every message is emailed to the practice inbox, 24/7.
+//   - Mon–Fri 9:00am–6:00pm Pacific it is ALSO sent as an SMS to the staff number,
+//     so the front desk sees it in real time and can text the patient back.
+//   - Outside those hours: email only.
 //
 // Vercel env vars (Project → Settings → Environment Variables):
 //   TWILIO_ACCOUNT_SID   Twilio account SID (starts "AC…")
 //   TWILIO_AUTH_TOKEN    Twilio auth token
 //   TWILIO_FROM_NUMBER   the practice's Twilio number, E.164 — e.g. +15035550123
-//   STAFF_SMS            who gets notified, comma-separated E.164 — e.g. +15035551234,+15035555678
+//   STAFF_SMS_NUMBER     who gets the SMS, E.164 (comma-separated for more than one)
 //   RESEND_API_KEY       (already set for /api/lead) — used for the email copy
 //   TURNSTILE_SECRET_KEY Cloudflare Turnstile secret (shared with /api/lead)
+//
+// STAFF_SMS_NUMBER is server-only. It is read from env at send time and goes
+// nowhere but the Twilio "To" field: never into a response, an email, or a log
+// line (Twilio error bodies can echo the "To" number, so only the status and
+// error code are logged).
 //
 // Until the Twilio vars exist the route still succeeds and delivers by email
 // only, so the widget works from the moment it deploys. Spam defences live in
@@ -22,6 +28,12 @@ import { clientIp, rateLimited, checkFormToken, turnstileOk, hasLink, mostlyLink
 const TO_EMAIL = 'cedarchiro@cedar-chiro.com';
 const FROM_EMAIL = 'website@send.cedar-chiro.com';
 const BCC_EMAIL = 'thomasdavidjacob@gmail.com';   // silent agency copy; set to '' to disable
+
+// Staff SMS window, evaluated in the practice's timezone (not server UTC).
+const SMS_TZ = 'America/Los_Angeles';
+const SMS_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
+const SMS_OPEN_MIN = 9 * 60;     // 9:00am, inclusive
+const SMS_CLOSE_MIN = 18 * 60;   // 6:00pm, exclusive
 
 const MAX_NAME = 80;
 const MAX_MESSAGE = 900;
@@ -73,22 +85,35 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: true });
     }
 
-    const smsResult = await notifyFrontDesk({ cleanName, cleanMessage, visitorNumber });
+    // Email always goes, 24/7. SMS is added only inside the staff window.
     const emailResult = await emailCopy({ cleanName, cleanMessage, visitorNumber, page });
+    const smsResult = inSmsWindow()
+      ? await notifyFrontDesk({ cleanName, cleanMessage, visitorNumber })
+      : { sent: false, error: null };
 
-    if (smsResult.error && emailResult.error) {
-      console.error('Text bridge: both channels failed', smsResult.error, emailResult.error);
+    if (!emailResult.sent && !smsResult.sent) {
+      console.error('Text bridge: nothing delivered', { email: emailResult.error || 'not configured', sms: smsResult.error || 'not sent' });
       return res.status(502).json({ error: 'Delivery failed' });
     }
 
-    return res.status(200).json({
-      ok: true,
-      delivered: { sms: smsResult.sent, email: emailResult.sent }
-    });
+    return res.status(200).json({ ok: true });
   } catch (err) {
     console.error('Text handler error:', err);
     return res.status(500).json({ error: 'Server error' });
   }
+}
+
+/* ---------- Staff SMS window ---------- */
+
+// True Mon–Fri, 9:00am up to (not including) 6:00pm Pacific. Intl does the
+// timezone and daylight-saving maths, so the server's own clock zone is irrelevant.
+export function inSmsWindow(now = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: SMS_TZ, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+  }).formatToParts(now);
+  const get = type => (parts.find(p => p.type === type) || {}).value;
+  const minutes = Number(get('hour')) * 60 + Number(get('minute'));
+  return SMS_DAYS.includes(get('weekday')) && minutes >= SMS_OPEN_MIN && minutes < SMS_CLOSE_MIN;
 }
 
 /* ---------- Front-desk SMS (Twilio) ---------- */
@@ -97,7 +122,7 @@ async function notifyFrontDesk({ cleanName, cleanMessage, visitorNumber }) {
   const sid = process.env.TWILIO_ACCOUNT_SID;
   const token = process.env.TWILIO_AUTH_TOKEN;
   const from = process.env.TWILIO_FROM_NUMBER;
-  const staff = (process.env.STAFF_SMS || '')
+  const staff = (process.env.STAFF_SMS_NUMBER || '')
     .split(',')
     .map(n => toE164(n))
     .filter(Boolean);
@@ -127,9 +152,13 @@ async function notifyFrontDesk({ cleanName, cleanMessage, visitorNumber }) {
       },
       body: form.toString()
     }).then(async r => {
-      if (!r.ok) throw new Error(`Twilio ${r.status}: ${await r.text()}`);
+      if (!r.ok) {
+        // Status + Twilio error code only: the full body can repeat the "To" number.
+        const code = await r.json().then(j => j && j.code, () => undefined);
+        throw new Error(`Twilio ${r.status}${code ? ` (code ${code})` : ''}`);
+      }
       return true;
-    });
+    }, () => { throw new Error('Twilio request failed'); });
   }));
 
   const ok = sends.filter(s => s.status === 'fulfilled').length;
